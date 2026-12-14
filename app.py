@@ -1,9 +1,10 @@
+cat << 'EOF' > app.py
 import os
 import json
 import asyncio
-import traceback
 import urllib.request
 import urllib.parse
+import urllib.error
 from datetime import datetime, timezone, timedelta
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -24,38 +25,23 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 HISTORY_FILE = os.path.join(BASE_DIR, "comment_history.json")
 KST = timezone(timedelta(hours=9))
 
-# Meta API 연동 설정
 META_ACCESS_TOKEN = os.getenv("META_ACCESS_TOKEN", "EAARZCr1VmbggBTFrhLMuKWkhzZCQkDrLvuopIwtTLifrmHRebs5bJu1GV5TZCrVJNxywVZA9bZCUdBOALPdSYD9dEiD4JCI8XBWARpTfYZCo28ga474wDcTzpkD2y5kAIA1ewdKOU7lDzPtZCSii2dRbueVPLhZAxsGr5NYLQJKmnojkDZB7ZBZACuOLCKnwV0GvbAPsIurLR0MncGLikbTaIiXvbTpuvUhMOZATSlY4eekoeEJFGRixEb5TFGyuk4vPpGZCalVo4TgzR6W2WVTpr8Xcf")
 META_AD_ACCOUNT_ID = os.getenv("META_AD_ACCOUNT_ID", "1363134018754563")
 
-MAX_ADS_CAPACITY = 300  # 사이트 과부하 방지 최대 보관 개수
+MAX_ADS_CAPACITY = 300
 
 AD_CACHE = {
     "last_updated": None,
+    "error_msg": None,
     "ads": []
 }
 
 ACCOUNTS = {
-    "acc_1": {
-        "name": "오미영 (50대/여)",
-        "state_file": os.path.join(BASE_DIR, "state_omiyoung.json")
-    },
-    "acc_2": {
-        "name": "황지석 (30대/남)",
-        "state_file": os.path.join(BASE_DIR, "state_hwang.json")
-    },
-    "acc_3": {
-        "name": "김현지 (20대/여)",
-        "state_file": os.path.join(BASE_DIR, "state_kim_hj.json")
-    },
-    "acc_4": {
-        "name": "김일미 (30대/여)",
-        "state_file": os.path.join(BASE_DIR, "state_kim_im.json")
-    },
-    "acc_5": {
-        "name": "이상훈 (30대/남)",
-        "state_file": os.path.join(BASE_DIR, "state_lee_sh.json")
-    }
+    "acc_1": {"name": "오미영 (50대/여)", "state_file": os.path.join(BASE_DIR, "state_omiyoung.json")},
+    "acc_2": {"name": "황지석 (30대/남)", "state_file": os.path.join(BASE_DIR, "state_hwang.json")},
+    "acc_3": {"name": "김현지 (20대/여)", "state_file": os.path.join(BASE_DIR, "state_kim_hj.json")},
+    "acc_4": {"name": "김일미 (30대/여)", "state_file": os.path.join(BASE_DIR, "state_kim_im.json")},
+    "acc_5": {"name": "이상훈 (30대/남)", "state_file": os.path.join(BASE_DIR, "state_lee_sh.json")}
 }
 
 class CommentRequest(BaseModel):
@@ -83,14 +69,16 @@ def save_history(history):
 
 def fetch_meta_wm_ads():
     """
-    Meta Graph API에서 WM 광고를 수집하여 기존 목록에 누적(Merge).
-    - 새 소재는 최상단에 누적
-    - 기존 소재 유지 및 중복 제외
-    - 300개 초과 시 오래된 밑의 항목부터 자동 제거
+    현재 게재 중(ACTIVE)인 WM 캠페인 광고만 실시간 조회 (방금 올린 신규 소재 즉시 반영)
     """
     base_url = f"https://graph.facebook.com/v19.0/act_{META_AD_ACCOUNT_ID}/ads"
     params = {
-        "fields": "id,name,status,creative{id,name,instagram_permalink_url,effective_object_story_id,thumbnail_url,image_url},campaign{id,name}",
+        "fields": "id,name,status,created_time,creative{id,name,instagram_permalink_url,effective_object_story_id,thumbnail_url,image_url},campaign{id,name}",
+        "filtering": json.dumps([
+            {"field": "effective_status", "operator": "IN", "value": ["ACTIVE"]},
+            {"field": "adset.effective_status", "operator": "IN", "value": ["ACTIVE"]},
+            {"field": "campaign.effective_status", "operator": "IN", "value": ["ACTIVE"]}
+        ]),
         "limit": "200",
         "access_token": META_ACCESS_TOKEN
     }
@@ -98,6 +86,7 @@ def fetch_meta_wm_ads():
     next_url = f"{base_url}?{urllib.parse.urlencode(params)}"
     fetched_ads = []
     page_count = 0
+    AD_CACHE["error_msg"] = None
 
     while next_url and page_count < 10:
         page_count += 1
@@ -105,9 +94,17 @@ def fetch_meta_wm_ads():
         try:
             with urllib.request.urlopen(req, timeout=15) as res:
                 data = json.loads(res.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            err_body = e.read().decode("utf-8", errors="ignore")
+            print(f"[Meta API HTTP Error] {err_body}")
+            if "expired" in err_body or "OAuthException" in err_body:
+                AD_CACHE["error_msg"] = "⚠️ Meta 액세스 토큰이 만료되었습니다. 새 토큰을 발급받아 업데이트해주세요."
+            else:
+                AD_CACHE["error_msg"] = f"⚠️ Meta API 오류 ({e.code}): 토큰이나 권한을 확인해주세요."
+            return AD_CACHE["ads"]
         except Exception as e:
-            print(f"[Meta API Page {page_count} Error] {e}")
-            break
+            AD_CACHE["error_msg"] = f"⚠️ 통신 오류: {str(e)}"
+            return AD_CACHE["ads"]
 
         raw_items = data.get("data", [])
         if not raw_items:
@@ -139,31 +136,29 @@ def fetch_meta_wm_ads():
                 "ad_name": item.get("name"),
                 "campaign_name": camp_name,
                 "post_url": post_url,
-                "thumbnail_url": thumbnail
+                "thumbnail_url": thumbnail,
+                "created_time": item.get("created_time", "")
             })
 
         paging = data.get("paging", {})
         next_url = paging.get("next")
 
-    # API 응답 실패 또는 가져온 게 없을 경우 기존 캐시 보존
-    if not fetched_ads and AD_CACHE["ads"]:
-        print("[Meta Sync] 새로 가져온 광고가 없어 기존 캐시를 유지합니다.")
+    # 생성시간 기준 최신순 정렬 (5분 전에 만든 광고가 맨 위로 오도록)
+    fetched_ads.sort(key=lambda x: x.get("created_time", ""), reverse=True)
+
+    # 중복 URL 제거
+    seen_urls = set()
+    unique_active_ads = []
+    for ad in fetched_ads:
+        if ad["post_url"] not in seen_urls:
+            seen_urls.add(ad["post_url"])
+            unique_active_ads.append(ad)
+
+    if not unique_active_ads and AD_CACHE["ads"]:
         return AD_CACHE["ads"]
 
-    # 새 소재 누적 병합 (새로운 건 위로, 중복 URL 방지)
-    existing_urls = {ad["post_url"] for ad in AD_CACHE["ads"]}
-    new_incoming = [ad for ad in fetched_ads if ad["post_url"] not in existing_urls]
-
-    merged_ads = new_incoming + AD_CACHE["ads"]
-
-    # 최대 용량 초과 시 오래된 하단 데이터 제거
-    if len(merged_ads) > MAX_ADS_CAPACITY:
-        merged_ads = merged_ads[:MAX_ADS_CAPACITY]
-
-    AD_CACHE["ads"] = merged_ads
+    AD_CACHE["ads"] = unique_active_ads[:MAX_ADS_CAPACITY]
     AD_CACHE["last_updated"] = datetime.now(KST).strftime("%Y-%m-%d %H:%M:%S")
-    print(f"[Meta Sync] 신규 {len(new_incoming)}개 추가 / 총 {len(AD_CACHE['ads'])}개 유지 중")
-
     return AD_CACHE["ads"]
 
 async def schedule_ad_sync_loop():
@@ -200,10 +195,11 @@ def get_accounts():
 
 @app.get("/api/meta-ads")
 def get_meta_ads():
-    if not AD_CACHE["ads"]:
+    if not AD_CACHE["ads"] and not AD_CACHE["error_msg"]:
         fetch_meta_wm_ads()
     return {
         "last_updated": AD_CACHE["last_updated"],
+        "error_msg": AD_CACHE["error_msg"],
         "count": len(AD_CACHE["ads"]),
         "ads": AD_CACHE["ads"]
     }
@@ -214,6 +210,7 @@ def refresh_meta_ads():
     return {
         "status": "success",
         "last_updated": AD_CACHE["last_updated"],
+        "error_msg": AD_CACHE["error_msg"],
         "count": len(ads),
         "ads": ads
     }
@@ -222,7 +219,6 @@ def refresh_meta_ads():
 def get_history_summary():
     history = load_history()
     today_str = datetime.now(KST).strftime("%Y-%m-%d")
-
     total_counts = {k: 0 for k in ACCOUNTS.keys()}
     today_counts = {k: 0 for k in ACCOUNTS.keys()}
 
@@ -255,21 +251,13 @@ async def send_comment(req: CommentRequest):
         async with async_playwright() as p:
             browser = await p.chromium.launch(
                 headless=True,
-                args=[
-                    "--no-sandbox",
-                    "--disable-setuid-sandbox",
-                    "--disable-dev-shm-usage",
-                    "--disable-blink-features=AutomationControlled",
-                    "--disable-gpu"
-                ]
+                args=["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage", "--disable-blink-features=AutomationControlled", "--disable-gpu"]
             )
-
             context = await browser.new_context(
                 storage_state=state_file,
                 viewport={"width": 1440, "height": 900},
                 user_agent="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
             )
-
             page = await context.new_page()
             await page.add_init_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})")
 
@@ -325,11 +313,9 @@ async def send_comment(req: CommentRequest):
                     "created_at": now_kst.strftime("%Y-%m-%d %H:%M:%S")
                 })
                 save_history(history)
-
             finally:
                 await context.close()
                 await browser.close()
-
     except HTTPException:
         raise
     except Exception as e:
@@ -344,7 +330,6 @@ async def delete_comment(req: DeleteRequest):
 
     acc_info = ACCOUNTS[req.account_id]
     state_file = acc_info["state_file"]
-
     if not os.path.exists(state_file):
         raise HTTPException(status_code=400, detail="세션 파일이 없습니다.")
 
@@ -353,7 +338,6 @@ async def delete_comment(req: DeleteRequest):
             browser = await p.chromium.launch(headless=True, args=["--no-sandbox", "--disable-dev-shm-usage"])
             context = await browser.new_context(storage_state=state_file, viewport={"width": 1440, "height": 900})
             page = await context.new_page()
-
             try:
                 await page.goto(req.post_url, wait_until="networkidle", timeout=30000)
                 await asyncio.sleep(3)
@@ -370,7 +354,6 @@ async def delete_comment(req: DeleteRequest):
                     await more_btn.click()
                 else:
                     await page.locator("svg[aria-label*='옵션'], svg[aria-label*='More'], svg[aria-label*='더보기']").first.click()
-                
                 await asyncio.sleep(1)
 
                 delete_btn = page.locator("button:has-text('삭제'), div[role='button']:has-text('삭제')")
@@ -383,14 +366,17 @@ async def delete_comment(req: DeleteRequest):
                 history = load_history()
                 history = [h for h in history if not (h.get("post_url") == req.post_url and h.get("comment_text") == req.comment_text)]
                 save_history(history)
-
             finally:
                 await context.close()
                 await browser.close()
-
     except HTTPException:
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"삭제 실패: {str(e)}")
 
     return {"status": "success", "message": "댓글이 삭제되었습니다."}
+EOF
+
+git add app.py
+git commit -m "fix: apply new meta token and filter active ads sorted by newest"
+git push origin main

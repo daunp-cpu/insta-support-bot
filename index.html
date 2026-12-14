@@ -223,6 +223,9 @@
           <button class="refresh-btn" id="refreshBtn" onclick="manualRefreshAds()">🔄 새로고침</button>
         </div>
         <div style="font-size:11px; color:#94a3b8; margin-bottom:10px;">마지막 동기화: <span id="lastUpdated">-</span> (5시간 자동 갱신)</div>
+<div style="margin: 12px 0;">
+  <input type="text" id="adSearchInput" oninput="filterAds()" placeholder="🔍 소재명 또는 캠페인명 검색 (예: 대대손손, 261120, 떡지는머리...)" style="width: 100%; padding: 10px 14px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 14px; box-sizing: border-box; outline: none;">
+</div>
         <div class="ad-list-box" id="adListBox">
           <div style="text-align:center; padding:30px; color:#94a3b8; font-size:13px;">광고 목록을 불러오는 중...</div>
         </div>
@@ -444,5 +447,20 @@
       loadStatsAndHistory();
     };
   </script>
+
+<script>
+function filterAds() {
+  const input = document.getElementById('adSearchInput');
+  if (!input) return;
+  const keyword = input.value.toLowerCase().trim();
+  const container = document.getElementById('adList') || document.getElementById('adsList') || document.querySelector('.ad-list');
+  if (!container) return;
+  const cards = container.children;
+  for (let i = 0; i < cards.length; i++) {
+    const text = cards[i].innerText.toLowerCase();
+    cards[i].style.display = text.includes(keyword) ? '' : 'none';
+  }
+}
+</script>
 </body>
 </html>
