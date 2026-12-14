@@ -24,7 +24,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 HISTORY_FILE = os.path.join(BASE_DIR, "comment_history.json")
 KST = timezone(timedelta(hours=9))
 
-META_ACCESS_TOKEN = os.getenv("META_ACCESS_TOKEN", "EAARZCr1VmbggBTFrhLMuKWkhzZCQkDrLvuopIwtTLifrmHRebs5bJu1GV5TZCrVJNxywVZA9bZCUdBOALPdSYD9dEiD4JCI8XBWARpTfYZCo28ga474wDcTzpkD2y5kAIA1ewdKOU7lDzPtZCSii2dRbueVPLhZAxsGr5NYLQJKmnojkDZB7ZBZACuOLCKnwV0GvbAPsIurLR0MncGLikbTaIiXvbTpuvUhMOZATSlY4eekoeEJFGRixEb5TFGyuk4vPpGZCalVo4TgzR6W2WVTpr8Xcf")
+META_ACCESS_TOKEN = os.getenv("META_ACCESS_TOKEN", "EAARZCr1VmbggBTHdj9AuoTcTgirSZCS5V5vI8AORckZBupfHFQbuRy9ZCvFJSzH16IJPNrhZBn1jY5XwyxLSHyBf4boWCXVM0wyB7VkAANL32LZBZC5OPtiGfoOZAYZCjdRNADyWn8rki3eXXCZBGGtfbumvgBczBXaGvIl9f9v92d05nL02I3OjPShZCfQWlXA9VHo9xtcMPA2H70ZCB8h5PfkKpjZCuFaFsV1GDrfnZCuBvwR0ZCtO3VziRrZBNNZAEfYvPRAhZBcygu2ZCnJ937QltqOw99v")
 META_AD_ACCOUNT_ID = os.getenv("META_AD_ACCOUNT_ID", "1363134018754563")
 
 MAX_ADS_CAPACITY = 300
@@ -68,15 +68,13 @@ def save_history(history):
 
 def fetch_meta_wm_ads():
     """
-    캠페인, 광고세트, 광고 3단계 모두 ACTIVE 상태인 진짜 게재 중 WM 광고만 조회
+    현재 게재 중(ACTIVE)인 WM 캠페인 광고만 실시간 조회 (최신순 정렬)
     """
     base_url = f"https://graph.facebook.com/v19.0/act_{META_AD_ACCOUNT_ID}/ads"
     params = {
-        "fields": "id,name,status,created_time,creative{id,name,instagram_permalink_url,effective_object_story_id,thumbnail_url,image_url},campaign{id,name}",
+        "fields": "id,name,status,effective_status,created_time,creative{id,name,instagram_permalink_url,effective_object_story_id,thumbnail_url,image_url},campaign{id,name,effective_status},adset{id,name,effective_status}",
         "filtering": json.dumps([
-            {"field": "effective_status", "operator": "IN", "value": ["ACTIVE"]},
-            {"field": "adset.effective_status", "operator": "IN", "value": ["ACTIVE"]},
-            {"field": "campaign.effective_status", "operator": "IN", "value": ["ACTIVE"]}
+            {"field": "effective_status", "operator": "IN", "value": ["ACTIVE"]}
         ]),
         "limit": "200",
         "access_token": META_ACCESS_TOKEN
@@ -111,9 +109,18 @@ def fetch_meta_wm_ads():
 
         for item in raw_items:
             camp = item.get("campaign", {})
+            adset = item.get("adset", {})
             camp_name = camp.get("name", "")
 
             if "WM" not in camp_name.upper():
+                continue
+
+            # 캠페인, 광고세트, 광고 모두 실제 ACTIVE 상태인지 재확인
+            if item.get("effective_status") != "ACTIVE":
+                continue
+            if camp.get("effective_status") and camp.get("effective_status") != "ACTIVE":
+                continue
+            if adset.get("effective_status") and adset.get("effective_status") != "ACTIVE":
                 continue
 
             creative = item.get("creative", {})
@@ -142,7 +149,7 @@ def fetch_meta_wm_ads():
         paging = data.get("paging", {})
         next_url = paging.get("next")
 
-    # 생성시간 기준 최신순 정렬 (방금 올린 신규 광고가 맨 위로 오도록)
+    # 생성시간 기준 최신순 정렬
     fetched_ads.sort(key=lambda x: x.get("created_time", ""), reverse=True)
 
     # 중복 URL 제거
@@ -299,15 +306,16 @@ async def send_comment(req: CommentRequest):
                 await asyncio.sleep(4)
 
                 now_kst = datetime.now(KST)
-                history = load_history()
-                history.append({
+                new_record = {
                     "id": int(now_kst.timestamp() * 1000),
                     "account_id": req.account_id,
                     "account_name": acc_info["name"],
                     "post_url": req.post_url,
                     "comment_text": req.comment_text,
                     "created_at": now_kst.strftime("%Y-%m-%d %H:%M:%S")
-                })
+                }
+                history = load_history()
+                history.append(new_record)
                 save_history(history)
             finally:
                 await context.close()
@@ -317,7 +325,7 @@ async def send_comment(req: CommentRequest):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"서버 실행 오류: {str(e)}")
 
-    return {"status": "success", "message": f"{acc_info['name']} 댓글 작성이 완료되었습니다!"}
+    return {"status": "success", "message": f"{acc_info['name']} 댓글 작성이 완료되었습니다!", "record": new_record}
 
 @app.post("/api/delete-comment")
 async def delete_comment(req: DeleteRequest):
