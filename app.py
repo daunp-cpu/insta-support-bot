@@ -1,4 +1,3 @@
-cat << 'EOF' > app.py
 import os
 import json
 import asyncio
@@ -69,7 +68,7 @@ def save_history(history):
 
 def fetch_meta_wm_ads():
     """
-    현재 게재 중(ACTIVE)인 WM 캠페인 광고만 실시간 조회 (방금 올린 신규 소재 즉시 반영)
+    캠페인, 광고세트, 광고 3단계 모두 ACTIVE 상태인 진짜 게재 중 WM 광고만 조회
     """
     base_url = f"https://graph.facebook.com/v19.0/act_{META_AD_ACCOUNT_ID}/ads"
     params = {
@@ -79,7 +78,6 @@ def fetch_meta_wm_ads():
             {"field": "adset.effective_status", "operator": "IN", "value": ["ACTIVE"]},
             {"field": "campaign.effective_status", "operator": "IN", "value": ["ACTIVE"]}
         ]),
-        "filtering": json.dumps([{"field": "effective_status", "operator": "IN", "value": ["ACTIVE"]}, {"field": "adset.effective_status", "operator": "IN", "value": ["ACTIVE"]}, {"field": "campaign.effective_status", "operator": "IN", "value": ["ACTIVE"]}]),
         "limit": "200",
         "access_token": META_ACCESS_TOKEN
     }
@@ -144,7 +142,7 @@ def fetch_meta_wm_ads():
         paging = data.get("paging", {})
         next_url = paging.get("next")
 
-    # 생성시간 기준 최신순 정렬 (5분 전에 만든 광고가 맨 위로 오도록)
+    # 생성시간 기준 최신순 정렬 (방금 올린 신규 광고가 맨 위로 오도록)
     fetched_ads.sort(key=lambda x: x.get("created_time", ""), reverse=True)
 
     # 중복 URL 제거
@@ -154,9 +152,6 @@ def fetch_meta_wm_ads():
         if ad["post_url"] not in seen_urls:
             seen_urls.add(ad["post_url"])
             unique_active_ads.append(ad)
-
-    if not unique_active_ads and AD_CACHE["ads"]:
-        return AD_CACHE["ads"]
 
     AD_CACHE["ads"] = unique_active_ads[:MAX_ADS_CAPACITY]
     AD_CACHE["last_updated"] = datetime.now(KST).strftime("%Y-%m-%d %H:%M:%S")
@@ -376,8 +371,4 @@ async def delete_comment(req: DeleteRequest):
         raise HTTPException(status_code=500, detail=f"삭제 실패: {str(e)}")
 
     return {"status": "success", "message": "댓글이 삭제되었습니다."}
-EOF
-
-git add app.py
-git commit -m "fix: apply new meta token and filter active ads sorted by newest"
-git push origin main
+    

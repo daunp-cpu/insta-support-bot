@@ -68,6 +68,22 @@
     }
     .refresh-btn:hover { background: #e2e8f0; }
 
+    .search-box-wrap {
+      margin: 10px 0 12px 0;
+    }
+    .search-input {
+      width: 100%;
+      padding: 9px 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      font-size: 13px;
+      outline: none;
+      transition: border-color 0.15s ease;
+    }
+    .search-input:focus {
+      border-color: #2563eb;
+    }
+
     .ad-list-box {
       max-height: 480px;
       overflow-y: auto;
@@ -88,7 +104,6 @@
     }
     .ad-item:hover { background: #f0f7ff; border-color: #93c5fd; }
     
-    /* 썸네일 미리보기 박스 스타일 */
     .ad-thumb {
       width: 54px;
       height: 54px;
@@ -216,16 +231,16 @@
     </div>
 
     <div class="main-layout">
-      <!-- 좌측: WM 캠페인 광고 소재 목록 (썸네일 포함) -->
+      <!-- 좌측: WM 캠페인 광고 소재 목록 -->
       <div class="card">
         <div class="card-header">
           <h2>WM 광고 소재 (<span id="adCount">0</span>개)</h2>
           <button class="refresh-btn" id="refreshBtn" onclick="manualRefreshAds()">🔄 새로고침</button>
         </div>
-        <div style="font-size:11px; color:#94a3b8; margin-bottom:10px;">마지막 동기화: <span id="lastUpdated">-</span> (5시간 자동 갱신)</div>
-<div style="margin: 12px 0;">
-  <input type="text" id="adSearchInput" oninput="filterAds()" placeholder="🔍 소재명 또는 캠페인명 검색 (예: 대대손손, 261120, 떡지는머리...)" style="width: 100%; padding: 10px 14px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 14px; box-sizing: border-box; outline: none;">
-</div>
+        <div style="font-size:11px; color:#94a3b8;">마지막 동기화: <span id="lastUpdated">-</span> (5시간 자동 갱신)</div>
+        <div class="search-box-wrap">
+          <input type="text" id="adSearchInput" class="search-input" oninput="filterAds()" placeholder="🔍 소재명 또는 캠페인명 검색 (예: 대대손손, 261120, 박다운...)" />
+        </div>
         <div class="ad-list-box" id="adListBox">
           <div style="text-align:center; padding:30px; color:#94a3b8; font-size:13px;">광고 목록을 불러오는 중...</div>
         </div>
@@ -280,11 +295,15 @@
   </div>
 
   <script>
+    let allLoadedAds = [];
+
     async function loadAds() {
       try {
         const res = await fetch("/api/meta-ads");
         const data = await res.json();
-        renderAds(data);
+        allLoadedAds = data.ads || [];
+        document.getElementById("lastUpdated").innerText = data.last_updated || "-";
+        filterAds();
       } catch (e) {
         console.error(e);
       }
@@ -297,7 +316,9 @@
       try {
         const res = await fetch("/api/meta-ads/refresh", { method: "POST" });
         const data = await res.json();
-        renderAds(data);
+        allLoadedAds = data.ads || [];
+        document.getElementById("lastUpdated").innerText = data.last_updated || "-";
+        filterAds();
       } catch (e) {
         alert("새로고침 실패: " + e.message);
       } finally {
@@ -306,17 +327,32 @@
       }
     }
 
-    function renderAds(data) {
-      document.getElementById("adCount").innerText = data.count || 0;
-      document.getElementById("lastUpdated").innerText = data.last_updated || "-";
+    function filterAds() {
+      const input = document.getElementById("adSearchInput");
+      const keyword = input ? input.value.toLowerCase().trim() : "";
+      const filtered = keyword
+        ? allLoadedAds.filter(ad =>
+            (ad.ad_name && ad.ad_name.toLowerCase().includes(keyword)) ||
+            (ad.campaign_name && ad.campaign_name.toLowerCase().includes(keyword))
+          )
+        : allLoadedAds;
+
+      renderAdsList(filtered);
+    }
+
+    function renderAdsList(ads) {
+      document.getElementById("adCount").innerText = ads.length;
       const box = document.getElementById("adListBox");
 
-      if (!data.ads || data.ads.length === 0) {
-        box.innerHTML = "<div style='text-align:center; padding:30px; color:#94a3b8; font-size:13px;'>게재 중인 WM 캠페인 소재가 없습니다.</div>";
+      if (!ads || ads.length === 0) {
+        const keyword = document.getElementById("adSearchInput").value.trim();
+        box.innerHTML = keyword
+          ? `<div style='text-align:center; padding:30px; color:#94a3b8; font-size:13px;'>'${keyword}' 검색 결과가 없습니다.</div>`
+          : "<div style='text-align:center; padding:30px; color:#94a3b8; font-size:13px;'>게재 중인 WM 캠페인 소재가 없습니다.</div>";
         return;
       }
 
-      box.innerHTML = data.ads.map(ad => {
+      box.innerHTML = ads.map(ad => {
         const thumbHtml = ad.thumbnail_url 
           ? `<img class="ad-thumb" src="${ad.thumbnail_url}" alt="미리보기" onerror="this.outerHTML='<div class=\\'ad-thumb-placeholder\\'>No Img</div>'" />`
           : `<div class="ad-thumb-placeholder">미리보기<br>없음</div>`;
@@ -447,20 +483,5 @@
       loadStatsAndHistory();
     };
   </script>
-
-<script>
-function filterAds() {
-  const input = document.getElementById('adSearchInput');
-  if (!input) return;
-  const keyword = input.value.toLowerCase().trim();
-  const container = document.getElementById('adList') || document.getElementById('adsList') || document.querySelector('.ad-list');
-  if (!container) return;
-  const cards = container.children;
-  for (let i = 0; i < cards.length; i++) {
-    const text = cards[i].innerText.toLowerCase();
-    cards[i].style.display = text.includes(keyword) ? '' : 'none';
-  }
-}
-</script>
 </body>
 </html>
