@@ -79,6 +79,7 @@ def fetch_meta_wm_ads():
             {"field": "adset.effective_status", "operator": "IN", "value": ["ACTIVE"]},
             {"field": "campaign.effective_status", "operator": "IN", "value": ["ACTIVE"]}
         ]),
+        "filtering": json.dumps([{"field": "effective_status", "operator": "IN", "value": ["ACTIVE"]}, {"field": "adset.effective_status", "operator": "IN", "value": ["ACTIVE"]}, {"field": "campaign.effective_status", "operator": "IN", "value": ["ACTIVE"]}]),
         "limit": "200",
         "access_token": META_ACCESS_TOKEN
     }
