@@ -24,7 +24,15 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 HISTORY_FILE = os.path.join(BASE_DIR, "comment_history.json")
 KST = timezone(timedelta(hours=9))
 
-META_ACCESS_TOKEN = os.getenv("META_ACCESS_TOKEN", "EAARZCr1VmbggBTHdj9AuoTcTgirSZCS5V5vI8AORckZBupfHFQbuRy9ZCvFJSzH16IJPNrhZBn1jY5XwyxLSHyBf4boWCXVM0wyB7VkAANL32LZBZC5OPtiGfoOZAYZCjdRNADyWn8rki3eXXCZBGGtfbumvgBczBXaGvIl9f9v92d05nL02I3OjPShZCfQWlXA9VHo9xtcMPA2H70ZCB8h5PfkKpjZCuFaFsV1GDrfnZCuBvwR0ZCtO3VziRrZBNNZAEfYvPRAhZBcygu2ZCnJ937QltqOw99v")
+GOOGLE_SHEET_WEBHOOK_URL = os.getenv(
+    "GOOGLE_SHEET_WEBHOOK_URL",
+    "https://script.google.com/macros/s/AKfycbxDETSeY_jE1a7WIAGw_oyYUsjDz7vBKI_r9wVQ5Xnp5_ftGi1MMjAmYSpIyvMUHG1r/exec"
+)
+
+META_ACCESS_TOKEN = os.getenv(
+    "META_ACCESS_TOKEN",
+    "EAARZCr1VmbggBTHdj9AuoTcTgirSZCS5V5vI8AORckZBupfHFQbuRy9ZCvFJSzH16IJPNrhZBn1jY5XwyxLSHyBf4boWCXVM0wyB7VkAANL32LZBZC5OPtiGfoOZAYZCjdRNADyWn8rki3eXXCZBGGtfbumvgBczBXaGvIl9f9v92d05nL02I3OjPShZCfQWlXA9VHo9xtcMPA2H70ZCB8h5PfkKpjZCuFaFsV1GDrfnZCuBvwR0ZCtO3VziRrZBNNZAEfYvPRAhZBcygu2ZCnJ937QltqOw99v"
+)
 META_AD_ACCOUNT_ID = os.getenv("META_AD_ACCOUNT_ID", "1363134018754563")
 
 MAX_ADS_CAPACITY = 300
@@ -54,6 +62,16 @@ class DeleteRequest(BaseModel):
     comment_text: str
 
 def load_history():
+    if GOOGLE_SHEET_WEBHOOK_URL and GOOGLE_SHEET_WEBHOOK_URL.startswith("http"):
+        try:
+            req = urllib.request.Request(GOOGLE_SHEET_WEBHOOK_URL, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=10) as res:
+                data = json.loads(res.read().decode("utf-8"))
+                if isinstance(data, list):
+                    return data
+        except Exception as e:
+            print(f"[Google Sheet Load Error] {e}")
+
     if os.path.exists(HISTORY_FILE):
         try:
             with open(HISTORY_FILE, "r", encoding="utf-8") as f:
@@ -62,14 +80,54 @@ def load_history():
             return []
     return []
 
-def save_history(history):
+def append_record_to_storage(record):
+    local_list = []
+    if os.path.exists(HISTORY_FILE):
+        try:
+            with open(HISTORY_FILE, "r", encoding="utf-8") as f:
+                local_list = json.load(f)
+        except Exception:
+            local_list = []
+    local_list.append(record)
     with open(HISTORY_FILE, "w", encoding="utf-8") as f:
-        json.dump(history, f, ensure_ascii=False, indent=2)
+        json.dump(local_list, f, ensure_ascii=False, indent=2)
+
+    if GOOGLE_SHEET_WEBHOOK_URL and GOOGLE_SHEET_WEBHOOK_URL.startswith("http"):
+        try:
+            payload = json.dumps(record).encode("utf-8")
+            req = urllib.request.Request(
+                GOOGLE_SHEET_WEBHOOK_URL,
+                data=payload,
+                headers={"Content-Type": "application/json", "User-Agent": "Mozilla/5.0"}
+            )
+            urllib.request.urlopen(req, timeout=10).read()
+        except Exception as e:
+            print(f"[Google Sheet Save Error] {e}")
+
+def delete_record_from_storage(post_url, comment_text):
+    if os.path.exists(HISTORY_FILE):
+        try:
+            with open(HISTORY_FILE, "r", encoding="utf-8") as f:
+                local_list = json.load(f)
+            local_list = [h for h in local_list if not (h.get("post_url") == post_url and h.get("comment_text") == comment_text)]
+            with open(HISTORY_FILE, "w", encoding="utf-8") as f:
+                json.dump(local_list, f, ensure_ascii=False, indent=2)
+        except Exception:
+            pass
+
+    if GOOGLE_SHEET_WEBHOOK_URL and GOOGLE_SHEET_WEBHOOK_URL.startswith("http"):
+        try:
+            payload = json.dumps({"action": "delete", "post_url": post_url, "comment_text": comment_text}).encode("utf-8")
+            req = urllib.request.Request(
+                GOOGLE_SHEET_WEBHOOK_URL,
+                data=payload,
+                headers={"Content-Type": "application/json", "User-Agent": "Mozilla/5.0"}
+            )
+            urllib.request.urlopen(req, timeout=10).read()
+        except Exception as e:
+            print(f"[Google Sheet Delete Error] {e}")
 
 def fetch_meta_wm_ads():
-    """
-    현재 게재 중(ACTIVE)인 WM 캠페인 광고만 실시간 조회 (최신순 정렬)
-    """
     base_url = f"https://graph.facebook.com/v19.0/act_{META_AD_ACCOUNT_ID}/ads"
     params = {
         "fields": "id,name,status,effective_status,created_time,creative{id,name,instagram_permalink_url,effective_object_story_id,thumbnail_url,image_url},campaign{id,name,effective_status},adset{id,name,effective_status}",
@@ -93,7 +151,6 @@ def fetch_meta_wm_ads():
                 data = json.loads(res.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
             err_body = e.read().decode("utf-8", errors="ignore")
-            print(f"[Meta API HTTP Error] {err_body}")
             if "expired" in err_body or "OAuthException" in err_body:
                 AD_CACHE["error_msg"] = "⚠️ Meta 액세스 토큰이 만료되었습니다. 새 토큰을 발급받아 업데이트해주세요."
             else:
@@ -115,7 +172,6 @@ def fetch_meta_wm_ads():
             if "WM" not in camp_name.upper():
                 continue
 
-            # 캠페인, 광고세트, 광고 모두 실제 ACTIVE 상태인지 재확인
             if item.get("effective_status") != "ACTIVE":
                 continue
             if camp.get("effective_status") and camp.get("effective_status") != "ACTIVE":
@@ -149,10 +205,8 @@ def fetch_meta_wm_ads():
         paging = data.get("paging", {})
         next_url = paging.get("next")
 
-    # 생성시간 기준 최신순 정렬
     fetched_ads.sort(key=lambda x: x.get("created_time", ""), reverse=True)
 
-    # 중복 URL 제거
     seen_urls = set()
     unique_active_ads = []
     for ad in fetched_ads:
@@ -221,22 +275,36 @@ def refresh_meta_ads():
 @app.get("/api/history")
 def get_history_summary():
     history = load_history()
-    today_str = datetime.now(KST).strftime("%Y-%m-%d")
+    now_kst = datetime.now(KST)
+    today_str = now_kst.strftime("%Y-%m-%d")
+    cutoff_60d = now_kst - timedelta(days=60)
+
     total_counts = {k: 0 for k in ACCOUNTS.keys()}
     today_counts = {k: 0 for k in ACCOUNTS.keys()}
+    recent_60d_history = []
 
     for item in history:
         acc = item.get("account_id")
         created_at = item.get("created_at", "")
+
         if acc in total_counts:
             total_counts[acc] += 1
             if created_at.startswith(today_str):
                 today_counts[acc] += 1
 
+        try:
+            dt = datetime.strptime(created_at[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=KST)
+            if dt >= cutoff_60d:
+                recent_60d_history.append(item)
+        except Exception:
+            recent_60d_history.append(item)
+
+    recent_60d_history.sort(key=lambda x: x.get("created_at", ""), reverse=True)
+
     return {
         "total_counts": total_counts,
         "today_counts": today_counts,
-        "history": list(reversed(history[-50:]))
+        "history": recent_60d_history
     }
 
 @app.post("/api/comment")
@@ -314,9 +382,7 @@ async def send_comment(req: CommentRequest):
                     "comment_text": req.comment_text,
                     "created_at": now_kst.strftime("%Y-%m-%d %H:%M:%S")
                 }
-                history = load_history()
-                history.append(new_record)
-                save_history(history)
+                append_record_to_storage(new_record)
             finally:
                 await context.close()
                 await browser.close()
@@ -367,9 +433,7 @@ async def delete_comment(req: DeleteRequest):
                 else:
                     raise HTTPException(status_code=400, detail="삭제 메뉴를 누르지 못했습니다.")
 
-                history = load_history()
-                history = [h for h in history if not (h.get("post_url") == req.post_url and h.get("comment_text") == req.comment_text)]
-                save_history(history)
+                delete_record_from_storage(req.post_url, req.comment_text)
             finally:
                 await context.close()
                 await browser.close()
@@ -379,4 +443,3 @@ async def delete_comment(req: DeleteRequest):
         raise HTTPException(status_code=500, detail=f"삭제 실패: {str(e)}")
 
     return {"status": "success", "message": "댓글이 삭제되었습니다."}
-    
