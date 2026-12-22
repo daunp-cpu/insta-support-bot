@@ -44,11 +44,11 @@ AD_CACHE = {
 }
 
 ACCOUNTS = {
-    "acc_1": {"name": "오미영 (50대/여)", "state_file": os.path.join(BASE_DIR, "state_omiyoung.json")},
-    "acc_2": {"name": "황지석 (30대/남)", "state_file": os.path.join(BASE_DIR, "state_hwang.json")},
-    "acc_3": {"name": "김현지 (20대/여)", "state_file": os.path.join(BASE_DIR, "state_kim_hj.json")},
-    "acc_4": {"name": "김일미 (30대/여)", "state_file": os.path.join(BASE_DIR, "state_kim_im.json")},
-    "acc_5": {"name": "이상훈 (30대/남)", "state_file": os.path.join(BASE_DIR, "state_lee_sh.json")}
+    "acc_1": {"name": "오미영 (50대/여) @실제아이디1", "state_file": os.path.join(BASE_DIR, "state_omiyoung.json")},
+    "acc_2": {"name": "황지석 (30대/남) @실제아이디2", "state_file": os.path.join(BASE_DIR, "state_hwang.json")},
+    "acc_3": {"name": "김현지 (20대/여) @실제아이디3", "state_file": os.path.join(BASE_DIR, "state_kim_hj.json")},
+    "acc_4": {"name": "김일미 (30대/여) @실제아이디4", "state_file": os.path.join(BASE_DIR, "state_kim_im.json")},
+    "acc_5": {"name": "이상훈 (30대/남) @실제아이디5", "state_file": os.path.join(BASE_DIR, "state_lee_sh.json")}
 }
 
 class CommentRequest(BaseModel):
@@ -443,3 +443,4 @@ async def delete_comment(req: DeleteRequest):
         raise HTTPException(status_code=500, detail=f"삭제 실패: {str(e)}")
 
     return {"status": "success", "message": "댓글이 삭제되었습니다."}
+    
