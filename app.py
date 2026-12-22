@@ -43,6 +43,7 @@ AD_CACHE = {
     "ads": []
 }
 
+# 👇 여기 @실제아이디1 ~ 5 부분만 진짜 인스타 아이디로 바꿔주세요!
 ACCOUNTS = {
     "acc_1": {"name": "오미영 (50대/여) @실제아이디1", "state_file": os.path.join(BASE_DIR, "state_omiyoung.json")},
     "acc_2": {"name": "황지석 (30대/남) @실제아이디2", "state_file": os.path.join(BASE_DIR, "state_hwang.json")},
