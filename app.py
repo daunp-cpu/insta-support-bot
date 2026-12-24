@@ -43,13 +43,12 @@ AD_CACHE = {
     "ads": []
 }
 
-# 👇 여기 @실제아이디1 ~ 5 부분만 진짜 인스타 아이디로 바꿔주세요!
 ACCOUNTS = {
-    "acc_1": {"name": "오미영 (50대/여) @실제아이디1", "state_file": os.path.join(BASE_DIR, "state_omiyoung.json")},
-    "acc_2": {"name": "황지석 (30대/남) @실제아이디2", "state_file": os.path.join(BASE_DIR, "state_hwang.json")},
-    "acc_3": {"name": "김현지 (20대/여) @실제아이디3", "state_file": os.path.join(BASE_DIR, "state_kim_hj.json")},
-    "acc_4": {"name": "김일미 (30대/여) @실제아이디4", "state_file": os.path.join(BASE_DIR, "state_kim_im.json")},
-    "acc_5": {"name": "이상훈 (30대/남) @실제아이디5", "state_file": os.path.join(BASE_DIR, "state_lee_sh.json")}
+    "acc_1": {"name": "오미영 (50대/여) @miyoung_700320", "state_file": os.path.join(BASE_DIR, "state_omiyoung.json")},
+    "acc_2": {"name": "황지석 (30대/남) @jetlagrock_92", "state_file": os.path.join(BASE_DIR, "state_hwang.json")},
+    "acc_3": {"name": "김현지 (20대/여) @hyunji_kim90", "state_file": os.path.join(BASE_DIR, "state_kim_hj.json")},
+    "acc_4": {"name": "김일미 (30대/여) @ahauzii92", "state_file": os.path.join(BASE_DIR, "state_kim_im.json")},
+    "acc_5": {"name": "이상훈 (30대/남) @c00kie.baker", "state_file": os.path.join(BASE_DIR, "state_lee_sh.json")}
 }
 
 class CommentRequest(BaseModel):
