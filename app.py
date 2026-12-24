@@ -61,6 +61,16 @@ class DeleteRequest(BaseModel):
     post_url: str
     comment_text: str
 
+def parse_created_at(created_at_str):
+    s = str(created_at_str or "").strip()
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%a %b %d %Y %H:%M:%S"):
+        try:
+            length = 19 if fmt.startswith("%Y") else 24
+            return datetime.strptime(s[:length].strip(), fmt).replace(tzinfo=KST)
+        except Exception:
+            pass
+    return None
+
 def load_history():
     if GOOGLE_SHEET_WEBHOOK_URL and GOOGLE_SHEET_WEBHOOK_URL.startswith("http"):
         try:
@@ -276,7 +286,7 @@ def refresh_meta_ads():
 def get_history_summary():
     history = load_history()
     now_kst = datetime.now(KST)
-    today_str = now_kst.strftime("%Y-%m-%d")
+    today_date = now_kst.date()
     cutoff_60d = now_kst - timedelta(days=60)
 
     total_counts = {k: 0 for k in ACCOUNTS.keys()}
@@ -286,20 +296,20 @@ def get_history_summary():
     for item in history:
         acc = item.get("account_id")
         created_at = item.get("created_at", "")
+        dt = parse_created_at(created_at)
 
         if acc in total_counts:
             total_counts[acc] += 1
-            if created_at.startswith(today_str):
+            if dt and dt.date() == today_date:
                 today_counts[acc] += 1
 
-        try:
-            dt = datetime.strptime(created_at[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=KST)
-            if dt >= cutoff_60d:
-                recent_60d_history.append(item)
-        except Exception:
+        if dt is None or dt >= cutoff_60d:
             recent_60d_history.append(item)
 
-    recent_60d_history.sort(key=lambda x: x.get("created_at", ""), reverse=True)
+    recent_60d_history.sort(
+        key=lambda x: parse_created_at(x.get("created_at", "")) or datetime.min.replace(tzinfo=KST),
+        reverse=True
+    )
 
     return {
         "total_counts": total_counts,
@@ -443,4 +453,3 @@ async def delete_comment(req: DeleteRequest):
         raise HTTPException(status_code=500, detail=f"삭제 실패: {str(e)}")
 
     return {"status": "success", "message": "댓글이 삭제되었습니다."}
-    
